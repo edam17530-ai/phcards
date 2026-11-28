@@ -1619,8 +1619,15 @@ function promoterStats(db, promoter) {
   const amountOf = p => Number(p.amountPaid ?? p.amount ?? 0);
   const byUser = new Map();
   for (const p of purchases) { const row = byUser.get(p.userId) || { cards: 0, amount: 0 }; row.cards += 1; row.amount += amountOf(p); byUser.set(p.userId, row); }
+  // Other real-money payments by this promoter's customers: KYC fees and instant payout fees (redeemed-balance payments excluded).
+  const fees = [];
+  (db.kycBypassPayments || []).filter(x => ids.has(x.userId) && String(x.status).toLowerCase() === 'success' && !isBalancePaid(x)).forEach(x => fees.push({ userId: x.userId, kind: 'kyc', amount: Number(x.amount || 0), at: x.verifiedAt || x.updatedAt || x.createdAt }));
+  (db.instantPayoutPayments || []).filter(x => ids.has(x.userId) && x.status === 'success' && !isBalancePaid(x)).forEach(x => fees.push({ userId: x.userId, kind: 'instant', amount: Number(x.amount || 0), at: x.verifiedAt || x.updatedAt || x.createdAt }));
+  const feesByUser = new Map();
+  for (const f of fees) feesByUser.set(f.userId, (feesByUser.get(f.userId) || 0) + f.amount);
   const days = []; const dayTotals = new Map();
   for (const p of purchases) { const day = ghanaCalendarDate(new Date(p.createdAt).getTime()); dayTotals.set(day, (dayTotals.get(day) || 0) + amountOf(p)); }
+  for (const f of fees) { const day = ghanaCalendarDate(new Date(f.at).getTime()); dayTotals.set(day, (dayTotals.get(day) || 0) + f.amount); }
   for (let i = 13; i >= 0; i--) { const day = ghanaCalendarDate(Date.now() - i * DAY_MS); days.push({ date: day, amount: money(dayTotals.get(day) || 0) }); }
   const todayKey = ghanaCalendarDate();
   const earnedToday = money(dayTotals.get(todayKey) || 0);
@@ -1628,18 +1635,22 @@ function promoterStats(db, promoter) {
     clicks: Number(promoter.clicks || 0),
     earnedToday,
     cardsToday: purchases.filter(p => ghanaCalendarDate(new Date(p.createdAt).getTime()) === todayKey).length,
-    totalEarnings: money(purchases.reduce((sum, p) => sum + amountOf(p), 0)),
+    paymentsToday: purchases.filter(p => ghanaCalendarDate(new Date(p.createdAt).getTime()) === todayKey).length + fees.filter(f => ghanaCalendarDate(new Date(f.at).getTime()) === todayKey).length,
+    totalEarnings: money(purchases.reduce((sum, p) => sum + amountOf(p), 0) + fees.reduce((sum, f) => sum + f.amount, 0)),
+    totalFromCards: money(purchases.reduce((sum, p) => sum + amountOf(p), 0)),
+    totalFromKyc: money(fees.filter(f => f.kind === 'kyc').reduce((sum, f) => sum + f.amount, 0)),
+    totalFromInstant: money(fees.filter(f => f.kind === 'instant').reduce((sum, f) => sum + f.amount, 0)),
     signups: users.length,
     buyers: byUser.size,
     cardsPurchased: purchases.length,
     totalPurchased: money(purchases.reduce((sum, p) => sum + amountOf(p), 0)),
     trend: days,
-    users: users.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 100).map(u => ({ name: maskName(u.name), joinedAt: u.createdAt, cards: byUser.get(u.id)?.cards || 0, amount: money(byUser.get(u.id)?.amount || 0) })),
+    users: users.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 100).map(u => ({ name: maskName(u.name), joinedAt: u.createdAt, cards: byUser.get(u.id)?.cards || 0, amount: money(byUser.get(u.id)?.amount || 0), fees: money(feesByUser.get(u.id) || 0), total: money((byUser.get(u.id)?.amount || 0) + (feesByUser.get(u.id) || 0)) })),
   };
 }
 function adminPromoterRow(db, promoter) {
   const stats = promoterStats(db, promoter);
-  return { id: promoter.id, number: promoter.number, name: promoter.name, note: promoter.note || '', active: promoter.active !== false, accessKey: promoter.accessKey, createdAt: promoter.createdAt, clicks: stats.clicks, signups: stats.signups, buyers: stats.buyers, cardsPurchased: stats.cardsPurchased, totalPurchased: stats.totalPurchased };
+  return { id: promoter.id, number: promoter.number, name: promoter.name, note: promoter.note || '', active: promoter.active !== false, accessKey: promoter.accessKey, createdAt: promoter.createdAt, clicks: stats.clicks, signups: stats.signups, buyers: stats.buyers, cardsPurchased: stats.cardsPurchased, totalPurchased: stats.totalPurchased, totalEarnings: stats.totalEarnings };
 }
 function adminPage(items, url, searchFields = [], statusField = 'status') {
   const query = url.searchParams;
@@ -2195,7 +2206,7 @@ async function route(req, res) {
       if (!requireAdmin(req, res, db)) return;
       const items = db.promoters.slice().sort((a, b) => a.number - b.number).map(p => adminPromoterRow(db, p));
       const page = adminPage(items, url, [i => i.name, i => i.number, i => i.note]);
-      return json(res, 200, { ...page, totals: { promoters: items.length, signups: items.reduce((n, i) => n + i.signups, 0), totalPurchased: money(items.reduce((n, i) => n + i.totalPurchased, 0)) } });
+      return json(res, 200, { ...page, totals: { promoters: items.length, signups: items.reduce((n, i) => n + i.signups, 0), totalPurchased: money(items.reduce((n, i) => n + i.totalPurchased, 0)), totalEarnings: money(items.reduce((n, i) => n + i.totalEarnings, 0)) } });
     }
     if (req.method === 'POST' && pathname === '/api/admin/promoters') {
       const admin = requireAdmin(req, res, db); if (!admin) return;

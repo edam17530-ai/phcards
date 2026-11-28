@@ -38,14 +38,20 @@ test('admin and promoter stats exclude redeemed-balance payments and show today 
   const spentOnTrend = (await site.request('/api/admin/summary', {}, admin)).data.trend.reduce((sum, d) => sum + d.spent, 0);
   assert.equal(spentOnTrend, 48 + 70 + 100, 'the daily chart excludes balance payments too');
 
-  // ---- Promoter dashboard (card purchases of the promoter's own customers) ----
+  // ---- Promoter dashboard: card purchases AND the customers' KYC / instant fees (balance payments still excluded) ----
   const dash = await site.request('/api/partner/dashboard', { headers: { 'x-partner-number': String(promoter.number), 'x-partner-code': promoter.accessKey } });
   assert.equal(dash.status, 200, JSON.stringify(dash.data));
-  assert.equal(dash.data.earnedToday, 36, 'today: the real card purchase only');
-  assert.equal(dash.data.cardsToday, 1);
-  assert.equal(dash.data.totalEarnings, 48, 'total: real purchases only');
-  assert.equal(dash.data.totalPurchased, 48);
+  assert.equal(dash.data.earnedToday, 36 + 70, 'today: real card + real KYC fee');
+  assert.equal(dash.data.paymentsToday, 2);
+  assert.equal(dash.data.totalEarnings, 36 + 12 + 70 + 100, 'total: real cards + KYC + instant fees');
+  assert.equal(dash.data.totalFromCards, 48);
+  assert.equal(dash.data.totalFromKyc, 70);
+  assert.equal(dash.data.totalFromInstant, 100);
+  assert.equal(dash.data.totalPurchased, 48, 'cards-only figure unchanged');
   assert.equal(dash.data.cardsPurchased, 2, 'balance-paid cards are not counted');
-  assert.equal(dash.data.users[0].amount, 48);
-  assert.equal(dash.data.trend.reduce((sum, d) => sum + d.amount, 0), 48, 'the 14-day chart excludes balance payments');
+  assert.deepEqual([dash.data.users[0].amount, dash.data.users[0].fees, dash.data.users[0].total], [48, 170, 218]);
+  assert.equal(dash.data.trend.reduce((sum, d) => sum + d.amount, 0), 48 + 170, 'the 14-day chart includes fees, excludes balance payments');
+  const list = (await site.request('/api/admin/promoters', {}, admin)).data;
+  assert.equal(list.items.find(i => i.id === promoter.id).totalEarnings, 218);
+  assert.equal(list.totals.totalEarnings, 218);
 });

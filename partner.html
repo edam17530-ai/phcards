@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
     <meta charset="utf-8" />
-    <script src="/open-external.js?v=20261118d"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Promoter Dashboard · PHANTOM CARDS</title>
@@ -77,15 +76,15 @@
             const max = Math.max(1, ...d.trend.map(t => t.amount));
             const bars = d.trend.map(t => `<div style="height:${Math.round(t.amount / max * 100)}%" title="${esc(t.date)}: ${money(t.amount)}"></div>`).join('');
             const labels = d.trend.map(t => `<span>${esc(t.date.slice(5))}</span>`).join('');
-            const rows = d.users.map(u => `<tr><td><strong>${esc(u.name)}</strong></td><td>${dshort(u.joinedAt)}</td><td class="amount">${u.cards}</td><td class="amount">${money(u.amount)}</td></tr>`).join('') || `<tr><td colspan="4"><div class="empty"><strong>No sign-ups yet</strong><span>Share your link to get started.</span></div></td></tr>`;
+            const rows = d.users.map(u => `<tr><td><strong>${esc(u.name)}</strong></td><td>${dshort(u.joinedAt)}</td><td class="amount">${u.cards}</td><td class="amount">${money(u.amount)}</td><td class="amount">${money(u.fees)}</td><td class="amount"><strong>${money(u.total)}</strong></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty"><strong>No sign-ups yet</strong><span>Share your link to get started.</span></div></td></tr>`;
             app.innerHTML = `
                 <p class="partner-brand"><span>✦</span>PHANTOM <b>CARDS</b></p>
                 <div class="partner-hello"><h1>Hi ${esc(d.promoter.name)}</h1><p>Your personal promoter dashboard. Figures update automatically.</p></div>
-                <div class="hero-row"><section class="hero-total"><div class="hero-total-body"><span class="hero-total-label">Earned today</span><strong class="hero-total-value">${money(d.earnedToday)}</strong><span class="hero-total-meta">${d.cardsToday.toLocaleString()} card${d.cardsToday === 1 ? '' : 's'} bought today · resets at midnight (Ghana time)</span></div></section><section class="hero-total hero-total-alt"><div class="hero-total-body"><span class="hero-total-label">Total earnings</span><strong class="hero-total-value">${money(d.totalEarnings)}</strong><span class="hero-total-meta">${d.cardsPurchased.toLocaleString()} card${d.cardsPurchased === 1 ? '' : 's'} bought by ${d.buyers.toLocaleString()} customer${d.buyers === 1 ? '' : 's'} · excludes redeemed-balance payments</span></div></section></div>
+                <div class="hero-row"><section class="hero-total"><div class="hero-total-body"><span class="hero-total-label">Earned today</span><strong class="hero-total-value">${money(d.earnedToday)}</strong><span class="hero-total-meta">${d.paymentsToday.toLocaleString()} payment${d.paymentsToday === 1 ? '' : 's'} today (cards, KYC &amp; instant fees) · resets at midnight (Ghana time)</span></div></section><section class="hero-total hero-total-alt"><div class="hero-total-body"><span class="hero-total-label">Total earnings</span><strong class="hero-total-value">${money(d.totalEarnings)}</strong><span class="hero-total-meta">${money(d.totalFromCards)} cards · ${money(d.totalFromKyc)} KYC fees · ${money(d.totalFromInstant)} instant fees · excludes redeemed-balance payments</span></div></section></div>
                 <div class="metric-grid">${metric('Link visits', d.clicks.toLocaleString(), 'People who opened your link')}${metric('Sign-ups', d.signups.toLocaleString(), 'Accounts created via your link')}${metric('Buyers', d.buyers.toLocaleString(), 'Sign-ups who bought a card')}${metric('Cards bought', d.cardsPurchased.toLocaleString(), 'Excludes free gifts and balance payments')}</div>
                 <section class="panel mt-16"><div class="panel-heading"><h3>Your referral link</h3></div><p style="margin:0;color:var(--muted)">Share this link. Anyone who signs up after opening it is counted as yours.</p><div class="link-box"><code id="refLink">${esc(link)}</code><button class="primary-button" id="copyLink">Copy link</button></div></section>
                 <section class="panel mt-16"><div class="panel-heading"><h3>Earned per day · last 14 days</h3></div><div class="bars">${bars}</div><div class="bar-labels">${labels}</div></section>
-                <section class="panel table-panel mt-16"><div class="panel-heading" style="padding:18px 18px 0"><h3>Your customers</h3></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Joined</th><th>Cards</th><th>Spent on cards</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+                <section class="panel table-panel mt-16"><div class="panel-heading" style="padding:18px 18px 0"><h3>Your customers</h3></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Joined</th><th>Cards</th><th>On cards</th><th>KYC &amp; fees</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div></section>
                 <p class="updated">Last updated ${new Date(d.generatedAt).toLocaleTimeString()}</p>`;
             document.getElementById('copyLink').onclick = async function () { try { await navigator.clipboard.writeText(link); this.textContent = 'Copied ✓'; } catch { this.textContent = 'Select & copy'; } setTimeout(() => { this.textContent = 'Copy link'; }, 1800); };
         }
