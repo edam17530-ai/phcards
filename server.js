@@ -886,7 +886,7 @@ function publicState(db, user) {
     rewardMultiplierMin: REWARD_MULTIPLIER_MIN,
     rewardMultiplierMax: REWARD_MULTIPLIER_MAX,
     minWithdrawal: MIN_WITHDRAWAL,
-    purchaseLimits: { date: purchaseDate, max: DAILY_CARD_PURCHASE_LIMIT, count: dailyPurchaseCount, resetAt: nextGhanaMidnightIso(), tierMax: TIER_PURCHASE_LIMIT },
+    purchaseLimits: { date: purchaseDate, max: DAILY_CARD_PURCHASE_LIMIT, count: dailyPurchaseCount, resetAt: nextGhanaMidnightIso(), serverTime: new Date().toISOString(), tierMax: TIER_PURCHASE_LIMIT },
     closedTiers,
     disabledTiers: DISABLED_TIERS.slice(),
     disabledPopups: DISABLED_POPUPS.slice(),

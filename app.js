@@ -74,6 +74,9 @@
         return String(name || 'PC').trim().split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
     }
 
+    let clockSkewMs = 0;
+    let dailyPurchaseTimer = null;
+
     function applyServerState(data, options = {}) {
         const { refreshUI = true, reason = 'server-state' } = options;
         if (!data?.user) {
@@ -133,6 +136,13 @@
         state.minWithdrawal = Number.isFinite(Number(data.minWithdrawal)) ? Number(data.minWithdrawal) : DEFAULT_MIN_WITHDRAWAL;
         state.withdrawalCardRequirement = Number.isFinite(Number(data.withdrawalCardRequirement)) ? Number(data.withdrawalCardRequirement) : DEFAULT_REDEEMED_CARDS_FOR_WITHDRAWAL;
         state.purchaseLimits = data.purchaseLimits || { date: '', max: 3, count: 0, resetAt: null };
+        // Remember how far the device clock is from the server clock so the
+        // countdown stays correct even on a phone with the wrong time set.
+        if (data.purchaseLimits?.serverTime) {
+            const serverMs = Date.parse(data.purchaseLimits.serverTime);
+            if (Number.isFinite(serverMs)) clockSkewMs = serverMs - Date.now();
+        }
+        startDailyPurchaseCountdown();
         state.closedTiers = Array.isArray(data.closedTiers) ? data.closedTiers : [];
         state.disabledTiers = Array.isArray(data.disabledTiers) ? data.disabledTiers : [];
         state.disabledPopups = Array.isArray(data.disabledPopups) ? data.disabledPopups : [];
@@ -843,7 +853,7 @@
         }
         const card = state.cards.find(c => c.id === cardId);
         if (!card) return showToast('error', 'This card is unavailable.');
-        if (dailyPurchaseLimitReached(card)) return showToast('info', `Limit reached. ${countdownText(Math.max(0, nextGhanaMidnight() - Date.now()))}.`);
+        if (dailyPurchaseLimitReached(card)) return showToast('info', `Limit reached. ${countdownText(Math.max(0, nextGhanaMidnight() - serverNow()))}.`);
         if (card.active === false || Number(card.stock || 0) < 1) return showToast('error', 'This card is out of stock.');
         // Users an admin has approved for balance purchases get a choice; everyone else confirms the price, then goes to checkout.
         if (state.user?.canBuyWithBalance) return showBalancePurchaseChoice(card);
@@ -2241,19 +2251,22 @@
         return dailyPurchaseCount() >= Number(state.purchaseLimits?.max || 3);
     }
 
+    function serverNow() { return Date.now() + clockSkewMs; }
+
     function nextGhanaMidnight() {
         const resetAt = Number(new Date(state.purchaseLimits?.resetAt || '').getTime());
-        if (Number.isFinite(resetAt) && resetAt > Date.now()) return resetAt;
+        if (Number.isFinite(resetAt) && resetAt > serverNow()) return resetAt;
         const [year, month, day] = ghanaDateNow().split('-').map(Number);
         return Date.UTC(year, month - 1, day + 1);
     }
 
-    function countdownText(milliseconds) {
+    function countdownText(milliseconds, withPrefix = true) {
         const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
         const hours = Math.floor(totalSeconds / 3600);
         const minutes = Math.floor((totalSeconds % 3600) / 60);
         const seconds = totalSeconds % 60;
-        return `Resets in ${hours}h ${minutes}m ${seconds}s`;
+        const text = `${hours}h ${minutes}m ${seconds}s`;
+        return withPrefix ? `Resets in ${text}` : text;
     }
 
     function updateDailyPurchaseCountdowns() {
@@ -2268,7 +2281,7 @@
             return;
         }
         const resetAt = nextGhanaMidnight();
-        const remaining = resetAt - Date.now();
+        const remaining = resetAt - serverNow();
         if (remaining <= 0) {
             state.purchaseLimits = { ...(state.purchaseLimits || {}), date: ghanaDateNow(), count: 0, resetAt: new Date(resetAt + 86400000).toISOString() };
             window.renderShopCards?.();
@@ -2277,14 +2290,20 @@
             return;
         }
         document.querySelectorAll('[data-daily-countdown-card]').forEach(el => {
-            el.textContent = countdownText(remaining);
+            el.textContent = countdownText(remaining, !el.hasAttribute('data-countdown-plain'));
         });
     }
 
-    let dailyPurchaseTimer = null;
     function startDailyPurchaseCountdown() {
         if (dailyPurchaseTimer) return;
         dailyPurchaseTimer = window.setInterval(updateDailyPurchaseCountdowns, 1000);
+        // Browsers pause or throttle timers while a tab/app is in the
+        // background, so catch up the instant it becomes visible again.
+        const catchUp = () => { if (!document.hidden) updateDailyPurchaseCountdowns(); };
+        document.addEventListener('visibilitychange', catchUp);
+        window.addEventListener('focus', catchUp);
+        window.addEventListener('pageshow', catchUp);
+        window.addEventListener('online', catchUp);
         updateDailyPurchaseCountdowns();
     }
 
@@ -2442,7 +2461,7 @@
                     </div>
                 </div>
                 <button class="btn btn-primary buy-btn ${limitReached ? 'daily-limit-reached' : ''}" onclick="handlePurchase('${escape(card.id)}')" ${available ? '' : 'disabled'}>${available ? 'BUY NOW <span aria-hidden="true">→</span>' : (limitReached ? 'Limit Reached' : 'OUT OF STOCK')}</button>
-                ${limitReached ? `<small class="daily-limit-countdown" data-daily-countdown-card="${escape(card.id)}">${countdownText(Math.max(0, nextGhanaMidnight() - Date.now()))}</small>` : ''}
+                ${limitReached ? `<small class="daily-limit-countdown" data-daily-countdown-card="${escape(card.id)}">${countdownText(Math.max(0, nextGhanaMidnight() - serverNow()))}</small>` : ''}
             </div>
         `;
     }
@@ -2502,7 +2521,7 @@
             if (hiddenByLimit) {
                 const max = state.purchaseLimits?.max || 3;
                 empty.querySelector('h3').textContent = "You've reached today's purchase limit";
-                empty.querySelector('p').innerHTML = `You've bought ${max} cards today. New purchases open in <strong data-daily-countdown-card>${countdownText(Math.max(0, nextGhanaMidnight() - Date.now()))}</strong>.`;
+                empty.querySelector('p').innerHTML = `You've bought ${max} cards today. New purchases open in <strong data-daily-countdown-card data-countdown-plain>${countdownText(Math.max(0, nextGhanaMidnight() - serverNow()), false)}</strong>.`;
                 startDailyPurchaseCountdown();
             } else if (closedTiers.length < SHOP_PRICE_RANGES.length && hiddenTiers.length >= SHOP_PRICE_RANGES.length) {
                 empty.querySelector('h3').textContent = 'No cards available right now';
@@ -2616,7 +2635,7 @@
                         </div>
                     </div>
                     <button class="btn btn-primary buy-btn ${limitReached ? 'daily-limit-reached' : ''}" onclick="handlePurchase('${escape(card.id)}')" ${available ? '' : 'disabled'}>${available ? 'BUY NOW' : (limitReached ? 'Limit Reached' : 'OUT OF STOCK')}</button>
-                    ${limitReached ? `<small class="daily-limit-countdown" data-daily-countdown-card="${escape(card.id)}">${countdownText(Math.max(0, nextGhanaMidnight() - Date.now()))}</small>` : ''}
+                    ${limitReached ? `<small class="daily-limit-countdown" data-daily-countdown-card="${escape(card.id)}">${countdownText(Math.max(0, nextGhanaMidnight() - serverNow()))}</small>` : ''}
                 </div>
                 <div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 16px;">
                     <div><span class="text-sm text-muted">Price</span><div class="text-xl font-bold">$${money(card.price)}</div></div>
